@@ -6,7 +6,7 @@
 <title>中英翻译 · Chinese–English Translator</title>
 <meta name="description" content="Translate Chinese to English and English to Chinese, by typing or speaking.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='85'>文</text></svg>">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <main>
@@ -36,8 +36,13 @@
     <button type="button" data-from="en" data-to="zh-CN">English → <span lang="zh-CN">中文</span> 🔊</button>
   </div>
 
+  <div id="voicebar" hidden>
+    <label for="voice">Chinese voice <span lang="zh-CN">中文语音</span></label>
+    <select id="voice"></select>
+  </div>
+
   <footer>Text is sent to <a href="https://mymemory.translated.net/">MyMemory</a>, a free public translation service, so don't enter anything confidential. Daily usage limits apply. Voice input uses your browser's speech recognition, which may send audio to the browser's maker (such as Google or Apple).</footer>
 </main>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

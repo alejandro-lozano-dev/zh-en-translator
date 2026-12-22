@@ -96,7 +96,42 @@ updateCount();
 // Voice output: read the translation aloud.
 const synth = window.speechSynthesis;
 let speaking = null;
-synth?.getVoices(); // voices load in the background; ask early
+
+// Higher is more natural. Browsers list voices in no useful order, and some are novelty voices.
+function voiceScore(v) {
+  const n = `${v.name} ${v.voiceURI}`;
+  if (/natural|neural|premium|siri/i.test(n)) return 4;
+  if (/enhanced|google/i.test(n)) return 3;
+  if (/eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bells|boing|bubbles|cellos|fred|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|good news|bahh|espeak|compact/i.test(n)) return 1;
+  return 2;
+}
+
+// Voices for "zh-CN" or "en-US", best first. Cantonese is excluded: it is a different spoken language.
+function voicesFor(lang) {
+  const norm = (v) => v.lang.replace("_", "-").toLowerCase();
+  const exact = (v) => norm(v) === lang.toLowerCase();
+  return (synth?.getVoices() ?? [])
+    .filter((v) => norm(v).startsWith(lang.slice(0, 2)) && !/hk|yue/.test(norm(v)))
+    .sort((a, b) => exact(b) - exact(a) || voiceScore(b) - voiceScore(a));
+}
+
+let chosenVoice = null;
+try { chosenVoice = localStorage.getItem("zhVoice"); } catch {}
+
+function fillVoices() {
+  const list = voicesFor("zh-CN");
+  $("voicebar").hidden = list.length === 0;
+  $("voice").replaceChildren(...list.map((v) => new Option(v.name, v.voiceURI)));
+  if (list.some((v) => v.voiceURI === chosenVoice)) $("voice").value = chosenVoice;
+}
+fillVoices();
+synth?.addEventListener?.("voiceschanged", fillVoices); // voices load in the background
+$("voice").addEventListener("change", (e) => {
+  chosenVoice = e.target.value;
+  try { localStorage.setItem("zhVoice", chosenVoice); } catch {}
+  if (output.value && output.lang === "zh-CN") speak(); // let them hear it
+  else speak("你好，很高兴认识你。");
+});
 
 // Safari only allows speech that begins with a tap, so unlock it during the click.
 function primeSpeech() {
@@ -114,20 +149,19 @@ function stopSpeaking() {
   speakBtn.textContent = "🔊 Listen";
 }
 
-function speak() {
+function speak(sample) {
   if (!synth) { setStatus("This browser can't read text aloud."); return; }
   stopSpeaking();
-  const lang = output.lang === "en" ? "en-US" : "zh-CN";
-  const norm = (v) => v.lang.replace("_", "-").toLowerCase();
+  const lang = !sample && output.lang === "en" ? "en-US" : "zh-CN";
   const voices = synth.getVoices();
-  const voice = voices.find((v) => norm(v) === lang.toLowerCase())
-    ?? voices.find((v) => norm(v).startsWith(lang.slice(0, 2)) && !norm(v).includes("hk"));
+  const ranked = voicesFor(lang);
+  const voice = (lang === "zh-CN" && ranked.find((v) => v.voiceURI === chosenVoice)) || ranked[0];
   if (voices.length && !voice) {
     setStatus(`No ${lang === "zh-CN" ? "Chinese" : "English"} voice is installed on this device.`, true);
     return;
   }
   // One utterance per sentence: some browsers cut off long ones.
-  const parts = output.value.match(/[^.!?。！？\n]+[.!?。！？]*/g)?.filter((s) => s.trim()) ?? [];
+  const parts = (sample ?? output.value).match(/[^.!?。！？\n]+[.!?。！？]*/g)?.filter((s) => s.trim()) ?? [];
   if (!parts.length) return;
   const session = (speaking = {});
   speakBtn.textContent = "⏹ Stop";
