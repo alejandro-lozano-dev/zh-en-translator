@@ -2,8 +2,10 @@ const API = "https://api.mymemory.translated.net/get";
 const MAX_BYTES = 480; // MyMemory accepts at most 500 UTF-8 bytes per request
 
 const $ = (id) => document.getElementById(id);
-const input = $("input"), output = $("output"), statusEl = $("status"), copy = $("copy");
-const buttons = [...document.querySelectorAll("[data-from]")];
+const input = $("input"), output = $("output"), statusEl = $("status"), copy = $("copy"), speakBtn = $("speak");
+const buttons = [...document.querySelectorAll("[data-from], [data-speak]")];
+const mics = buttons.filter((b) => b.dataset.speak);
+const MAX_CHARS = 3000;
 const bytes = (s) => new TextEncoder().encode(s).length;
 
 // Split a line into pieces that fit in one request: by sentence, then word, then character.
@@ -44,10 +46,12 @@ async function translateChunk(text, from, to) {
 }
 
 async function translate(from, to) {
+  stopSpeaking();
+  primeSpeech();
   const text = input.value.trim();
   if (!text) { setStatus("Enter some text first."); input.focus(); return; }
   buttons.forEach((b) => (b.disabled = true));
-  copy.disabled = true;
+  copy.disabled = speakBtn.disabled = true;
   output.value = "";
   output.lang = to;
   setStatus("Translating…");
@@ -59,8 +63,9 @@ async function translate(from, to) {
       lines.push(parts.join(to === "en" ? " " : ""));
     }
     output.value = lines.join("\n");
-    copy.disabled = false;
+    copy.disabled = speakBtn.disabled = false;
     setStatus("");
+    if (to === "zh-CN") speak(); // English input is answered with spoken Chinese
   } catch (e) {
     setStatus(e instanceof TypeError ? "Could not reach the translation service. Check your connection." : e.message, true);
   } finally {
@@ -72,11 +77,14 @@ function setStatus(msg, error = false) {
   statusEl.textContent = msg;
   statusEl.classList.toggle("error", error);
 }
-const updateCount = () => ($("count").textContent = `${input.value.length} / 3000`);
+const updateCount = () => ($("count").textContent = `${input.value.length} / ${MAX_CHARS}`);
 
-buttons.forEach((b) => b.addEventListener("click", () => translate(b.dataset.from, b.dataset.to)));
+buttons.filter((b) => b.dataset.from).forEach((b) =>
+  b.addEventListener("click", () => translate(b.dataset.from, b.dataset.to)));
 input.addEventListener("input", updateCount);
 $("clear").addEventListener("click", () => {
+  cancelListening();
+  stopSpeaking();
   input.value = ""; updateCount(); input.focus();
 });
 copy.addEventListener("click", async () => {
@@ -84,3 +92,114 @@ copy.addEventListener("click", async () => {
   catch { output.select(); setStatus("Press Ctrl/Cmd+C to copy."); }
 });
 updateCount();
+
+// Voice output: read the translation aloud.
+const synth = window.speechSynthesis;
+let speaking = null;
+synth?.getVoices(); // voices load in the background; ask early
+
+// Safari only allows speech that begins with a tap, so unlock it during the click.
+function primeSpeech() {
+  if (!synth || primeSpeech.done) return;
+  const u = new SpeechSynthesisUtterance(" ");
+  u.volume = 0;
+  synth.speak(u);
+  primeSpeech.done = true;
+}
+
+function stopSpeaking() {
+  if (!speaking) return;
+  speaking = null;
+  synth.cancel();
+  speakBtn.textContent = "🔊 Listen";
+}
+
+function speak() {
+  if (!synth) { setStatus("This browser can't read text aloud."); return; }
+  stopSpeaking();
+  const lang = output.lang === "en" ? "en-US" : "zh-CN";
+  const norm = (v) => v.lang.replace("_", "-").toLowerCase();
+  const voices = synth.getVoices();
+  const voice = voices.find((v) => norm(v) === lang.toLowerCase())
+    ?? voices.find((v) => norm(v).startsWith(lang.slice(0, 2)) && !norm(v).includes("hk"));
+  if (voices.length && !voice) {
+    setStatus(`No ${lang === "zh-CN" ? "Chinese" : "English"} voice is installed on this device.`, true);
+    return;
+  }
+  // One utterance per sentence: some browsers cut off long ones.
+  const parts = output.value.match(/[^.!?。！？\n]+[.!?。！？]*/g)?.filter((s) => s.trim()) ?? [];
+  if (!parts.length) return;
+  const session = (speaking = {});
+  speakBtn.textContent = "⏹ Stop";
+  session.queue = parts.map((text, i) => {
+    const u = new SpeechSynthesisUtterance(text.trim());
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.onend = () => { if (speaking === session && i === parts.length - 1) stopSpeaking(); };
+    u.onerror = () => {
+      if (speaking !== session) return;
+      stopSpeaking();
+      setStatus("Could not play audio. Press Listen to try again.", true);
+    };
+    return u;
+  });
+  session.queue.forEach((u) => synth.speak(u));
+}
+speakBtn.addEventListener("click", () => (speaking ? stopSpeaking() : speak()));
+
+// Voice input: speak, see the words as text, then translate when speech ends.
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const VOICE_ERRORS = {
+  "not-allowed": "Microphone access is blocked. Allow it in your browser settings.",
+  "service-not-allowed": "Speech recognition is turned off in this browser or device.",
+  "audio-capture": "No microphone was found.",
+  "no-speech": "No speech was heard. Please try again.",
+  "network": "Speech recognition could not connect. Check your connection.",
+  "language-not-supported": "This browser can't recognize that language.",
+};
+let active = null; // { rec, cancelled } while listening
+
+function cancelListening() {
+  if (active) { active.cancelled = true; active.rec.abort(); }
+}
+
+function listen(mic) {
+  if (active) { active.rec.stop(); return; } // second press: finish now
+  const session = (active = { rec: new Recognition(), cancelled: false });
+  const { rec } = session;
+  const label = mic.querySelector(".text"), original = label.innerHTML;
+  let error = "";
+  rec.lang = mic.dataset.speak;
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    if (session.cancelled) return;
+    input.value = [...e.results].map((r) => r[0].transcript).join("").slice(0, MAX_CHARS);
+    updateCount();
+  };
+  rec.onerror = (e) => { error = VOICE_ERRORS[e.error] ?? "Voice input failed. Please try again."; };
+  const finish = () => {
+    active = null;
+    label.innerHTML = original;
+    mic.classList.remove("listening");
+    mic.setAttribute("aria-pressed", "false");
+    buttons.forEach((b) => (b.disabled = false));
+    if (session.cancelled) setStatus("");
+    else if (error) setStatus(error, true);
+    else if (!input.value.trim()) setStatus(VOICE_ERRORS["no-speech"], true);
+    else translate(mic.dataset.speak === "zh-CN" ? "zh-CN" : "en", mic.dataset.target);
+  };
+  rec.onend = finish;
+
+  stopSpeaking();
+  primeSpeech();
+  input.value = ""; output.value = ""; copy.disabled = speakBtn.disabled = true; updateCount();
+  buttons.forEach((b) => (b.disabled = b !== mic));
+  label.textContent = "Listening… tap to stop";
+  mic.classList.add("listening");
+  mic.setAttribute("aria-pressed", "true");
+  setStatus("");
+  try { rec.start(); } catch { error = "Voice input failed. Please try again."; finish(); }
+}
+
+if (Recognition) mics.forEach((m) => m.addEventListener("click", () => listen(m)));
+else { document.querySelector(".voice").hidden = true; $("novoice").hidden = false; }

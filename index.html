@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>中英翻译 · Chinese–English Translator</title>
-<meta name="description" content="Translate Chinese to English and English to Chinese.">
+<meta name="description" content="Translate Chinese to English and English to Chinese, by typing or speaking.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='85'>文</text></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -21,16 +21,22 @@
     <section>
       <label for="output">Translation <span lang="zh-CN">译文</span></label>
       <textarea id="output" readonly></textarea>
-      <div class="row"><span id="status" role="status"></span><button id="copy" class="quiet" type="button" disabled>Copy</button></div>
+      <div class="row"><span id="status" role="status"></span><span class="tools"><button id="speak" class="quiet" type="button" disabled>🔊 Listen</button><button id="copy" class="quiet" type="button" disabled>Copy</button></span></div>
     </section>
   </div>
 
+  <div class="actions voice">
+    <button type="button" data-speak="zh-CN" data-target="en" aria-pressed="false">🎤 <span class="text"><span lang="zh-CN">说中文</span> · Speak Chinese</span></button>
+    <button type="button" data-speak="en-US" data-target="zh-CN" aria-pressed="false">🎤 <span class="text">Speak English · <span lang="zh-CN">说英文</span></span></button>
+  </div>
+  <p id="novoice" hidden>Voice input isn't available in this browser. Try Chrome, Edge or Safari.</p>
+
   <div class="actions">
     <button type="button" data-from="zh-CN" data-to="en"><span lang="zh-CN">中文</span> → English</button>
-    <button type="button" data-from="en" data-to="zh-CN">English → <span lang="zh-CN">中文</span></button>
+    <button type="button" data-from="en" data-to="zh-CN">English → <span lang="zh-CN">中文</span> 🔊</button>
   </div>
 
-  <footer>Text is sent to <a href="https://mymemory.translated.net/">MyMemory</a>, a free public translation service, so don't enter anything confidential. Daily usage limits apply.</footer>
+  <footer>Text is sent to <a href="https://mymemory.translated.net/">MyMemory</a>, a free public translation service, so don't enter anything confidential. Daily usage limits apply. Voice input uses your browser's speech recognition, which may send audio to the browser's maker (such as Google or Apple).</footer>
 </main>
 <script src="app.js"></script>
 </body>
