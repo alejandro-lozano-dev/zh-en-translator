@@ -164,7 +164,12 @@ function cancelListening() {
 }
 
 function listen(mic) {
-  if (active) { active.rec.stop(); return; } // second press: finish now
+  if (active) { // second press: finish now, even if the browser never responds
+    const { rec } = active;
+    rec.stop();
+    setTimeout(() => { if (active?.rec === rec) rec.onend(); }, 2000);
+    return;
+  }
   const session = (active = { rec: new Recognition(), cancelled: false });
   const { rec } = session;
   const label = mic.querySelector(".text"), original = label.innerHTML;
@@ -177,7 +182,18 @@ function listen(mic) {
     updateCount();
   };
   rec.onerror = (e) => { error = VOICE_ERRORS[e.error] ?? "Voice input failed. Please try again."; };
+  // Never fail silently: say so if the browser doesn't start listening.
+  const watchdog = setTimeout(() => {
+    if (active === session) setStatus("The microphone hasn't started. Allow microphone access if asked, or try Chrome, Edge or Safari.", true);
+  }, 5000);
+  rec.onstart = () => {
+    clearTimeout(watchdog);
+    label.textContent = "Listening… tap to stop";
+    setStatus("Speak now.");
+  };
   const finish = () => {
+    if (active !== session) return;
+    clearTimeout(watchdog);
     active = null;
     label.innerHTML = original;
     mic.classList.remove("listening");
@@ -194,10 +210,10 @@ function listen(mic) {
   primeSpeech();
   input.value = ""; output.value = ""; copy.disabled = speakBtn.disabled = true; updateCount();
   buttons.forEach((b) => (b.disabled = b !== mic));
-  label.textContent = "Listening… tap to stop";
+  label.textContent = "Starting microphone…";
   mic.classList.add("listening");
   mic.setAttribute("aria-pressed", "true");
-  setStatus("");
+  setStatus("Allow microphone access if your browser asks.");
   try { rec.start(); } catch { error = "Voice input failed. Please try again."; finish(); }
 }
 
